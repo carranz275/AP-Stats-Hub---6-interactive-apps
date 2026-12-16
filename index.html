@@ -149,7 +149,7 @@ const Panel = ({title,right,children}) => <section className="panel p-5">{title|
 const Try = ({items}) => <section className="panel p-5"><h3 className="text-lg font-extrabold">Try this</h3><ul className="try list-disc pl-5">{items.map((t,i)=><li key={i}>{t}</li>)}</ul></section>;
 const AppHead = ({title,blurb}) => <div className="mb-5"><h2 className="text-[clamp(28px,4vw,40px)] font-extrabold tracking-tight leading-tight">{title}</h2><p className="mt-1 text-lg mute max-w-[72ch]">{blurb}</p></div>;
 const Layout = ({side,main}) => <div className="grid gap-5 lg:grid-cols-[minmax(0,350px)_minmax(0,1fr)] items-start"><div className="grid gap-5">{side}</div><div className="grid gap-5">{main}</div></div>;
-const Fold = ({title,sub,children}) => <details className="panel fold"><summary><span><span className="block text-lg font-extrabold">{title}</span>{sub?<span className="block text-sm mute">{sub}</span>:null}</span><span className="chevb"><span className="o">Open</span><span className="c">Close</span><Icon n="chev" s={16}/></span></summary><div className="px-5 pb-5">{children}</div></details>;
+const Fold = ({title,sub,children,openWhen}) => { const ref=useRef(null); useEffect(()=>{ if(openWhen&&ref.current) ref.current.open=true; },[openWhen]); return <details ref={ref} className="panel fold"><summary><span><span className="block text-lg font-extrabold">{title}</span>{sub?<span className="block text-sm mute">{sub}</span>:null}</span><span className="chevb"><span className="o">Open</span><span className="c">Close</span><Icon n="chev" s={16}/></span></summary><div className="px-5 pb-5">{children}</div></details>; };
 const SimButtons = ({run,reset,dis,label="Reset"}) => <div className="flex flex-wrap gap-2 mb-3">{[1,100,1000].map(k=><button key={k} className={"btn"+(k===100?" btn-main":"")} disabled={dis} onClick={()=>run(k)}>+{k.toLocaleString()}</button>)}<button className="btn" onClick={reset} aria-label={label}><Icon n="reset" s={16}/></button></div>;
 const Sym = ({p}) => <span className="msym">{p?"p̂":"x̄"}</span>;
 const Warn = ({children}) => <p className="text-sm font-bold mt-2" style={{color:"var(--coral)"}}>{children}</p>;
@@ -620,20 +620,20 @@ const parseNums=s=>String(s).split(/[\s,;]+/).filter(t=>t!=="").map(Number).filt
 function genWhatIf(w){
   const r=mulberry(w.seed*9973+w.nT*131+w.nC*7);
   const std=n=>{ const z=Array.from({length:n},()=>rnorm(r)); const m=mean(z), sd=Math.sqrt(z.reduce((a,x)=>a+(x-m)**2,0)/(n-1))||1; return z.map(x=>(x-m)/sd); };
-  const zT=std(w.nT), zC=std(w.nC);
-  return {A:zT.map(z=>+(5.1+w.d+w.s*z).toFixed(2)), B:zC.map(z=>+(5.1+w.s*z).toFixed(2))};
+  const zT=std(w.nT), zC=std(w.nC), base=4.4+1.4*r();
+  return {A:zT.map(z=>base+w.d+w.s*z), B:zC.map(z=>base+w.s*z)};
 }
 const SliderRow=({id,label,value,min,max,step,set,show})=><label className="block mt-3"><span className="flex justify-between items-baseline gap-2"><span className="lbl">{label}</span><span className="font-bold tabular-nums">{show??value}</span></span><input id={id} type="range" min={min} max={max} step={step} value={value} onChange={e=>set(+e.target.value)}/></label>;
 const GCOL=["var(--blue)","#e8873a"];
 const trunc=(s,k)=>String(s).length>k?String(s).slice(0,k-1)+"…":String(s);
 
 // Every subject as a dot. Rows = current group; colour = original group. Dots glide to new rows on a reshuffle.
-function SubjectsPlot({subs,assign,names,mode,sub}){
+function SubjectsPlot({subs,assign,names,mode,sub,animate}){
   const [ref,w]=useWidth(); const n=subs.length;
   if(n>400) return <div ref={ref}><p className="mute">Too many subjects to draw ({n}).</p></div>;
   const g=i=>assign?assign[i]:subs[i].g0, ids=subs.map((_,i)=>i);
   const lw=Math.min(118,Math.max(76,w*0.18)), m={l:lw,r:16}, iw=w-m.l-m.r;
-  const tr={transition:"transform .75s cubic-bezier(.4,0,.2,1)"};
+  const tr=animate?{transition:"transform .75s cubic-bezier(.4,0,.2,1)"}:{};
   let dots=[], rows=[], H=0, axis=null;
   if(mode==="means"){
     const vals=subs.map(s=>s.v); let lo=Math.min(...vals), hi=Math.max(...vals); const pad=(hi-lo||1)*0.08; lo-=pad; hi+=pad;
@@ -679,9 +679,9 @@ function RandomizeApp(){
   const [tName,setT]=useState("Recipe A"), [cName,setC]=useState("Recipe B");
   const [tv,setTv]=useState(M1.tv), [cv,setCv]=useState(M1.cv);
   const [xt,setXt]=useState(P0.xt), [nt,setNt]=useState(P0.nt), [xc,setXc]=useState(P0.xc), [nc,setNc]=useState(P0.nc);
-  const [wi,setWi]=useState({nT:12,nC:12,s:2.35,d:1.8,seed:1});
+  const [wi,setWi]=useState({nT:12,nC:12,s:2.35,d:1.8,seed:34});
   const [alt,setAlt]=useState("greater"), [alpha,setAlpha]=useState("0.05"), [N,setNN]=useState(2000);
-  const [sims,setSims]=useState([]), [assign,setAssign]=useState(null);
+  const [sims,setSims]=useState([]), [assign,setAssign]=useState(null), [anim,setAnim]=useState(false);
   const setW=(k,v)=>setWi(x=>({...x,[k]:v}));
   function loadMeans(id){ const p=RAND_PRESETS.means.find(x=>x.id===id); setPm(id); setT(p.t); setC(p.c); if(p.tv){ setTv(p.tv); setCv(p.cv); } }
   function loadProps(id){ const p=RAND_PRESETS.props.find(x=>x.id===id); setPp(id); setT(p.t); setC(p.c); setXt(p.xt); setNt(p.nt); setXc(p.xc); setNc(p.nc); }
@@ -696,8 +696,8 @@ function RandomizeApp(){
   const subs=useMemo(()=>[...A.map(v=>({v,g0:0})),...B.map(v=>({v,g0:1}))],[sig]);
   const shuffle=()=>{ const n=subs.length, idx=subs.map((_,i)=>i); for(let i=n-1;i>0;i--){ const r=Math.floor(Math.random()*(i+1)); [idx[i],idx[r]]=[idx[r],idx[i]]; } const as=new Array(n).fill(1); for(let k=0;k<nA;k++) as[idx[k]]=0; return as; };
   const diffFor=as=>{ let sA=0,sB=0; for(let i=0;i<subs.length;i++){ if(as[i]===0) sA+=subs[i].v; else sB+=subs[i].v; } return sA/nA-sB/(subs.length-nA); };
-  const runN=(k,fresh)=>{ if(!ok) return; const out=[]; let last=null; for(let j=0;j<k;j++){ last=shuffle(); out.push(diffFor(last)); } setSims(s=>(fresh?out:s.concat(out)).slice(-50000)); setAssign(last); };
-  useEffect(()=>{ setSims([]); setAssign(null); if(!whatif||!ok) return; const t=setTimeout(()=>runN(N,true),250); return ()=>clearTimeout(t); },[sig,whatif?N:0]);
+  const runN=(k,fresh)=>{ if(!ok) return; const out=[]; let last=null; for(let j=0;j<k;j++){ last=shuffle(); out.push(diffFor(last)); } setSims(s=>(fresh?out:s.concat(out)).slice(-50000)); setAssign(last); setAnim(true); };
+  useEffect(()=>{ setSims([]); setAssign(null); setAnim(false); },[sig]);
   const eps=1e-9;
   const extreme=d=>alt==="greater"?d>=obs-eps:alt==="less"?d<=obs+eps:Math.abs(d)>=Math.abs(obs)-eps;
   const S=sims.length, cnt=sims.filter(extreme).length, pv=S?cnt/S:NaN, mD=S?mean(sims):NaN, sD=S>1?sdev(sims):NaN;
@@ -725,9 +725,9 @@ function RandomizeApp(){
           <SliderRow id="w-nt" label={`${tName} group size`} value={wi.nT} min={5} max={50} step={1} set={v=>setW("nT",v)}/>
           <SliderRow id="w-nc" label={`${cName} group size`} value={wi.nC} min={5} max={50} step={1} set={v=>setW("nC",v)}/>
           <SliderRow id="w-s" label="Spread within each group (SD)" value={wi.s} min={0.2} max={5} step={0.05} set={v=>setW("s",v)} show={fmt(wi.s,2)}/>
-          <SliderRow id="w-d" label="Observed difference (treatment − control)" value={wi.d} min={0} max={5} step={0.1} set={v=>setW("d",v)} show={fmt(wi.d,1)}/>
+          <SliderRow id="w-d" label="Difference (treatment − control)" value={wi.d} min={0} max={5} step={0.1} set={v=>setW("d",v)} show={fmt(wi.d,1)}/>
           <button className="btn mt-3" onClick={()=>setW("seed",wi.seed+1)}><Icon n="reset" s={16}/>New random subjects</button>
-          <p className="text-xs mute mt-2">In this explorer the reshuffles rerun automatically whenever you move a slider.</p>
+          <p className="text-xs mute mt-2">The slider sets the observed difference between the two groups. “New random subjects” draws new people (the means change) but keeps that difference. Chance only enters when you reshuffle in step 2.</p>
         </>:mode==="means"?<>
           <label className="block mt-3"><span className="lbl">{tName} responses</span><textarea id="r-tv" className="ctl mt-1" rows="2" value={tv} onChange={e=>setTv(e.target.value)}/></label>
           <label className="block mt-2"><span className="lbl">{cName} responses</span><textarea id="r-cv" className="ctl mt-1" rows="2" value={cv} onChange={e=>setCv(e.target.value)}/></label>
@@ -737,22 +737,22 @@ function RandomizeApp(){
           <Field id="r-xc" label={`${cName}: successes`} value={xc} set={setXc} inputMode="numeric"/><Field id="r-nc" label="out of" value={nc} set={setNc} inputMode="numeric"/></div>}
         {err?<Warn>{err}</Warn>:null}
       </Panel>
-      <Panel title="Test settings">
+      <Fold title="Test settings" sub={`Alternative, α = ${alpha}, ${N.toLocaleString()} reshuffles`}>
         <p className="lbl">Alternative hypothesis</p>
         <Seg label="Alternative" opts={[["greater",`${trunc(tName,12)} > ${trunc(cName,12)}`],["less",`${trunc(tName,12)} < ${trunc(cName,12)}`],["two","≠"]]} val={alt} set={setAlt}/>
         <p className="lbl mt-4">Significance level α</p>
         <Seg label="Significance level" opts={[["0.01","0.01"],["0.05","0.05"],["0.10","0.10"]]} val={alpha} set={setAlpha}/>
         <p className="text-xs mute mt-1">α is our cutoff for “rare,” chosen before looking at the results. Unless a problem says otherwise, use α = 0.05.</p>
         <SliderRow id="r-N" label="Number of reshuffles" value={N} min={100} max={10000} step={100} set={setNN} show={N.toLocaleString()}/>
-      </Panel>
-      <Panel title="AP questions">
+      </Fold>
+      <Fold title="AP questions" sub="Six questions, with answers to check your thinking.">
         <QA q="(a) What is this collection of simulated differences called?">The <b>randomization distribution</b>: the differences we would get if the treatment had no effect and only the random assignment changed from one shuffle to the next.</QA>
         <QA q="(b) Around what value is it centered? Why?">{S?<>Around 0 (here the mean of the reshuffled differences is {fmt(mD,3)}). </>:<>Around 0. </>}If H₀ is true, the group labels don't matter, so two randomly shuffled groups differ by about 0 on average.</QA>
         <QA q="(c) Is the observed difference typical or unusual when only chance is at work?">{S>=100?<>The observed difference was {fmt(obs,3)}, and {pct(pv)} of the reshuffles were at least that extreme (p ≈ {fmt(pv,3)}). Since p {pv<+alpha?"<":"≥"} α = {alpha}, it is {pv<+alpha?"unusual":"fairly typical"} under chance alone.</>:"Run at least 100 reshuffles, then compare the p-value with α."}</QA>
         <QA q="(d) What should we conclude, in context?">{S>=100?(rare?<>Reject H₀. There is convincing evidence that {dir}.</>:<>Fail to reject H₀. There is not convincing evidence that {dir}.</>):"Run the reshuffles first."}</QA>
         <QA q="(e) Why can we talk about cause and effect here?">Because the subjects were <b>randomly assigned</b> to the groups. Random assignment balances other variables between the groups, so a convincing difference can be blamed on the treatment.</QA>
         <QA q="(f) What happens to the p-value with bigger groups or less spread?">It gets smaller. The randomization distribution gets narrower, so the same observed difference becomes more unusual. Try it with the what-if explorer sliders.</QA>
-      </Panel>
+      </Fold>
     </>} main={<>
       <Panel title={step(1,"What we observed")} right={ok?<div className="flex flex-wrap gap-2">{[[tName,mean(A)],[cName,mean(B)]].map(([nm,v],i)=><span key={i} className="badge"><i style={{background:GCOL[i]}}/>{trunc(nm,14)}: {isP?"p̂":"mean"} = {fmt(v,3)}</span>)}</div>:null}>
         {ok?<>
@@ -763,7 +763,7 @@ function RandomizeApp(){
           </div>
         </>:<p className="mute">Fix the data to see the experiment.</p>}
       </Panel>
-      <Panel title={step(2,"Assume H₀: the treatment does nothing. Reshuffle the labels.")}>
+      <Fold title={step(2,"Assume H₀: the treatment does nothing. Reshuffle the labels.")} sub="State the hypotheses, then shuffle the group labels at random.">
         <div className="grid gap-2 sm:grid-cols-2 rounded-lg p-3" style={{background:"var(--panel)"}}>
           <p><span className="dexp" style={{padding:0,fontSize:19}}>H<sub>0</sub>: {par}<sub>T</sub> − {par}<sub>C</sub> = 0</span><br/><span className="text-sm">No effect: each subject would have the same response in either group.</span></p>
           <p><span className="dexp" style={{padding:0,fontSize:19}}>H<sub>a</sub>: {par}<sub>T</sub> − {par}<sub>C</sub> {sym} 0</span><br/><span className="text-sm">{dir[0].toUpperCase()+dir.slice(1)}.</span></p>
@@ -774,12 +774,13 @@ function RandomizeApp(){
           {assign?<button className="btn" onClick={()=>setAssign(null)}>Back to the real groups</button>:null}
         </div>
         {ok?<div className="mt-3">
-          <SubjectsPlot subs={subs} assign={assign} names={[tName,cName]} sub={assign?"shuffled":null} mode={mode}/>
+          <SubjectsPlot subs={subs} assign={assign} names={[tName,cName]} sub={assign?"shuffled":null} mode={mode} animate={anim}/>
           <Legend names={[`originally ${tName}`,`originally ${cName}`]} mode={mode}/>
           <p className="text-[15px] mt-2">{assign?<>This reshuffle: difference = <b className="tabular-nums">{fmt(lastD,3)}</b>. The colors show each subject's real group; the rows show where chance put them.</>:<>Press <b>Show one reshuffle</b> to deal the same {subs.length} {isP?"outcomes":"responses"} into two new groups at random, as if the treatment had no effect.</>}</p>
         </div>:null}
-      </Panel>
-      <Panel title={step(3,"Observed result vs. chance")} right={<button className="btn" onClick={()=>{ setSims([]); setAssign(null); }} aria-label="Reset reshuffles"><Icon n="reset" s={16}/>Reset</button>}>
+      </Fold>
+      <Fold title={step(3,"Observed result vs. chance")} sub={S?`${cnt.toLocaleString()} of ${S.toLocaleString()} reshuffles at least as extreme (${pct(pv)})`:"Opens with results after you run the reshuffles."} openWhen={S>0}>
+        <div className="flex justify-end mb-3"><button className="btn" onClick={()=>{ setSims([]); setAssign(null); }} aria-label="Reset reshuffles"><Icon n="reset" s={16}/>Reset</button></div>
         <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
           <Stat label={pLab} value={S?pct(pv):"—"}/>
           <Stat label="Count" value={S?`${cnt.toLocaleString()} / ${S.toLocaleString()}`:"—"}/>
@@ -789,8 +790,8 @@ function RandomizeApp(){
         <p className="lbl mt-4">Randomization distribution: D = {isP?"p̂":"mean"}({trunc(tName,14)}) − {isP?"p̂":"mean"}({trunc(cName,14)}) for each reshuffle</p>
         <Histogram values={sims} lo={-span} hi={span} bins={isP?Math.min(60,Math.max(20,subs.length)):45} hl={extreme} marks={ok?[{x:obs,label:`observed ${fmt(obs,3)}`,color:"var(--ok)"},...(alt==="two"&&obs!==0?[{x:-obs,label:`−${fmt(Math.abs(obs),3)}`,dash:true}]:[])]:[]} h={260} empty="No reshuffles yet."/>
         <p className="text-sm mute">Coral bars are reshuffles at least as extreme as what we observed.</p>
-      </Panel>
-      <Panel title={step(4,"Conclusion")}>
+      </Fold>
+      <Fold title={step(4,"Conclusion")} sub={S>=100?`p-value ≈ ${fmt(pv,3)}: ${rare?"reject H₀":"fail to reject H₀"} at α = ${alpha}`:"Compare the p-value with α and write the conclusion."} openWhen={S>=100}>
         {S?<>
           <p className="big" style={{color:"var(--coral)"}}>p-value ≈ {fmt(pv,3)}</p>
           <p className="mt-2">In <b>{cnt.toLocaleString()}</b> of <b>{S.toLocaleString()}</b> reshuffles ({pct(pv)}), the difference was at least as extreme as the observed {fmt(obs,3)}.</p>
@@ -799,7 +800,7 @@ function RandomizeApp(){
             {rare?<p className="mt-2">Because the p-value ({fmt(pv,3)}) &lt; α ({alpha}), we <b>reject H₀</b>. A result this extreme rarely happens by chance alone, so there is <b>convincing evidence</b> that {dir}. Because subjects were randomly assigned, we can conclude the treatment <b>caused</b> the difference.</p>
             :<p className="mt-2">Because the p-value ({fmt(pv,3)}) ≥ α ({alpha}), we <b>fail to reject H₀</b>. Random assignment alone produces a difference this big fairly often, so there is <b>not convincing evidence</b> that {dir}.</p>}</>}
         </>:<p className="mute">Run the reshuffles in step 2 to estimate the p-value.</p>}
-      </Panel>
+      </Fold>
     </>}/>
   </div>;
 }
