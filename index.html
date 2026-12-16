@@ -74,6 +74,8 @@ details.fold:not([open]) .chevb .c{display:none}
 details.dd{margin-top:12px}
 details.dd>summary{font-size:19px;color:var(--mute);cursor:pointer;padding:2px 0;font-weight:500}
 details.dd>summary:hover{color:var(--ink)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-weight:700;font-size:13px;background:var(--panel);border:1.5px solid var(--line);white-space:nowrap}
+.badge i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .ddbody{border-left:2px solid var(--line);padding:6px 0 4px 14px;margin:6px 0 2px 6px}
 .dcard{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);margin-top:14px}
 .dhead{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);font-size:13px;font-weight:700;color:var(--mute)}
@@ -605,52 +607,129 @@ function DiscreteApp(){
 // ---------- 5. Randomization test ----------
 const RAND_PRESETS={
   means:[
-    {id:"caff",name:"Caffeine and finger tapping (taps/min)",t:"Caffeine",c:"No caffeine",tv:"246 248 250 252 248 250 246 248 245 250",cv:"242 245 244 248 247 248 242 244 246 242"},
-    {id:"music",name:"Music and memory (words recalled, sample)",t:"Music",c:"Silence",tv:"8 10 7 9 6 11 8 7",cv:"11 9 12 10 13 9 11 12"}
+    {id:"whatif",name:"Taste test: what-if explorer (adjustable)",t:"Recipe A",c:"Recipe B"},
+    {id:"caff",name:"Caffeine and finger tapping (taps/min)",t:"Caffeine",c:"No caffeine",tv:"246 248 250 252 248 250 246 248 245 250",cv:"242 245 244 248 247 248 242 244 246 242",ctx:"20 volunteers were randomly assigned to drink caffeine or a caffeine-free drink, then tapped their fingers as fast as they could for one minute."},
+    {id:"music",name:"Music and memory (words recalled, sample)",t:"Music",c:"Silence",tv:"8 10 7 9 6 11 8 7",cv:"11 9 12 10 13 9 11 12",ctx:"16 students were randomly assigned to study a word list with music or in silence, then wrote down as many words as they remembered (sample data)."}
   ],
   props:[
-    {id:"ther",name:"New therapy: improved? (sample)",t:"Therapy",c:"Placebo",xt:"14",nt:"20",xc:"8",nc:"20"},
-    {id:"coup",name:"Coupon email: bought? (sample)",t:"Coupon",c:"No coupon",xt:"30",nt:"60",xc:"21",nc:"60"}
+    {id:"ther",name:"New therapy: improved? (sample)",t:"Therapy",c:"Placebo",xt:"14",nt:"20",xc:"8",nc:"20",ctx:"40 patients were randomly assigned to a new therapy or a placebo. We record whether each patient improved (sample data)."},
+    {id:"coup",name:"Coupon email: bought? (sample)",t:"Coupon",c:"No coupon",xt:"30",nt:"60",xc:"21",nc:"60",ctx:"120 customers were randomly assigned to get a coupon email or no email. We record whether each one bought something (sample data)."}
   ]
 };
 const parseNums=s=>String(s).split(/[\s,;]+/).filter(t=>t!=="").map(Number).filter(Number.isFinite);
+// What-if data: standardized random draws, so each group's SD is exactly s and the observed difference is exactly d
+function genWhatIf(w){
+  const r=mulberry(w.seed*9973+w.nT*131+w.nC*7);
+  const std=n=>{ const z=Array.from({length:n},()=>rnorm(r)); const m=mean(z), sd=Math.sqrt(z.reduce((a,x)=>a+(x-m)**2,0)/(n-1))||1; return z.map(x=>(x-m)/sd); };
+  const zT=std(w.nT), zC=std(w.nC);
+  return {A:zT.map(z=>+(5.1+w.d+w.s*z).toFixed(2)), B:zC.map(z=>+(5.1+w.s*z).toFixed(2))};
+}
+const SliderRow=({id,label,value,min,max,step,set,show})=><label className="block mt-3"><span className="flex justify-between items-baseline gap-2"><span className="lbl">{label}</span><span className="font-bold tabular-nums">{show??value}</span></span><input id={id} type="range" min={min} max={max} step={step} value={value} onChange={e=>set(+e.target.value)}/></label>;
+const GCOL=["var(--blue)","#e8873a"];
+const trunc=(s,k)=>String(s).length>k?String(s).slice(0,k-1)+"…":String(s);
+
+// Every subject as a dot. Rows = current group; colour = original group. Dots glide to new rows on a reshuffle.
+function SubjectsPlot({subs,assign,names,mode,sub}){
+  const [ref,w]=useWidth(); const n=subs.length;
+  if(n>400) return <div ref={ref}><p className="mute">Too many subjects to draw ({n}).</p></div>;
+  const g=i=>assign?assign[i]:subs[i].g0, ids=subs.map((_,i)=>i);
+  const lw=Math.min(118,Math.max(76,w*0.18)), m={l:lw,r:16}, iw=w-m.l-m.r;
+  const tr={transition:"transform .75s cubic-bezier(.4,0,.2,1)"};
+  let dots=[], rows=[], H=0, axis=null;
+  if(mode==="means"){
+    const vals=subs.map(s=>s.v); let lo=Math.min(...vals), hi=Math.max(...vals); const pad=(hi-lo||1)*0.08; lo-=pad; hi+=pad;
+    const X=v=>m.l+(v-lo)/(hi-lo)*iw, d=Math.max(9,Math.min(16,iw/26));
+    const stack=list=>{ const placed=[], lev={}; list.slice().sort((a,b)=>subs[a].v-subs[b].v).forEach(i=>{ const x=X(subs[i].v); let L=0; while(placed.some(p=>p.L===L&&Math.abs(p.x-x)<d-0.5)) L++; placed.push({x,L}); lev[i]=L; }); return {lev,max:placed.reduce((a,p)=>Math.max(a,p.L),0)}; };
+    const rowH=(stack(ids).max+1)*d+34, base=[rowH+6,2*rowH+14];
+    const lv=[0,1].map(r=>stack(ids.filter(i=>g(i)===r)).lev);
+    dots=ids.map(i=>{ const r=g(i); return {i,x:X(subs[i].v),y:base[r]-d/2-(lv[r][i]||0)*d,rad:d/2-1,col:GCOL[subs[i].g0],hollow:false}; });
+    rows=[0,1].map(r=>{ const mine=ids.filter(i=>g(i)===r), mv=mean(mine.map(i=>subs[i].v)); return {r,base:base[r],top:base[r]-rowH+18,mx:X(mv),lab:`mean ${fmt(mv,2)}`}; });
+    H=base[1]+30;
+    const xt=niceTicks(lo,hi,Math.max(3,Math.floor(iw/70)));
+    axis=<>{xt.map(t=><text key={"t"+t} x={X(t)} y={H-6} textAnchor="middle" className="tk">{fmt(t,3)}</text>)}</>;
+  } else {
+    const d=Math.max(11,Math.min(19,iw/16)), per=Math.max(4,Math.floor(iw/d));
+    const size=[0,1].map(r=>ids.filter(i=>g(i)===r).length), lines=Math.ceil(Math.max(...size)/per), rowH=lines*d+30;
+    const top=[4,rowH+14], slot={};
+    [0,1].forEach(r=>ids.filter(i=>g(i)===r).sort((a,b)=>(subs[b].v-subs[a].v)||(subs[a].g0-subs[b].g0)||(a-b)).forEach((i,k)=>{ slot[i]=k; }));
+    dots=ids.map(i=>{ const r=g(i), k=slot[i]; return {i,x:m.l+(k%per)*d+d/2,y:top[r]+24+Math.floor(k/per)*d+d/2,rad:d/2-1.5,col:GCOL[subs[i].g0],hollow:!subs[i].v}; });
+    rows=[0,1].map(r=>{ const mine=ids.filter(i=>g(i)===r), s=mine.filter(i=>subs[i].v).length; return {r,top:top[r],lab:`${s}/${mine.length} = ${fmt(s/mine.length,3)}`}; });
+    H=top[1]+rowH;
+  }
+  return <div ref={ref} className="chart"><svg width={w} height={H} role="img" aria-label="Every subject as a dot, grouped by treatment">
+    {rows.map(row=>mode==="means"?<g key={"r"+row.r}>
+        <line x1={m.l} x2={w-m.r} y1={row.base+1} y2={row.base+1} stroke="var(--line)" strokeWidth="1.5"/>
+        <text x={0} y={row.base-4-(sub?15:0)} className="lab" style={{fontSize:13}}>{sub?<tspan className="tk" style={{fontSize:12,fontWeight:500}}>{sub}</tspan>:null}<tspan x={0} dy={sub?15:0}>{trunc(names[row.r],13)}</tspan></text>
+        <line x1={row.mx} x2={row.mx} y1={row.top} y2={row.base+1} stroke="var(--ink)" strokeWidth="2" strokeDasharray="4 4" style={{transition:"x1 .75s, x2 .75s"}}/>
+        <text x={Math.min(w-m.r-2,Math.max(m.l+40,row.mx))} y={row.top-4} textAnchor="middle" className="lab">{row.lab}</text>
+      </g>:<g key={"r"+row.r}>
+        <text x={0} y={row.top+16} className="lab" style={{fontSize:13}}>{trunc((sub?sub+" ":"")+names[row.r],22)}</text>
+        <text x={w-m.r} y={row.top+16} textAnchor="end" className="lab">{row.lab}</text>
+      </g>)}
+    {dots.map(dt=><circle key={dt.i} cx={0} cy={0} r={dt.rad} fill={dt.hollow?"var(--bg)":dt.col} stroke={dt.col} strokeWidth={dt.hollow?2:0} style={{...tr,transform:`translate(${dt.x.toFixed(1)}px,${dt.y.toFixed(1)}px)`}}/>)}
+    {axis}
+  </svg></div>;
+}
+const Legend=({names,mode})=><div className="flex flex-wrap gap-4 text-sm mt-1">{names.map((nm,i)=><span key={i} className="inline-flex items-center gap-2"><i style={{width:12,height:12,borderRadius:"50%",background:GCOL[i],display:"inline-block"}}/>{nm}</span>)}{mode==="props"?<span className="mute">filled = success, hollow = failure</span>:null}</div>;
+const QA=({q,children})=><div className="mt-3"><p className="font-bold text-[15px]">{q}</p><details className="mt-1"><summary className="text-sm font-bold cursor-pointer" style={{color:"var(--blue)"}}>Show answer</summary><p className="text-[15px] mt-1">{children}</p></details></div>;
+
 function RandomizeApp(){
+  const M1=RAND_PRESETS.means[1], P0=RAND_PRESETS.props[0];
   const [mode,setMode]=useState("means");
-  const [pm,setPm]=useState("caff"), [pp,setPp]=useState("ther");
-  const M0=RAND_PRESETS.means[0], P0=RAND_PRESETS.props[0];
-  const [tName,setT]=useState(M0.t), [cName,setC]=useState(M0.c);
-  const [tv,setTv]=useState(M0.tv), [cv,setCv]=useState(M0.cv);
+  const [pm,setPm]=useState("whatif"), [pp,setPp]=useState("ther");
+  const [tName,setT]=useState("Recipe A"), [cName,setC]=useState("Recipe B");
+  const [tv,setTv]=useState(M1.tv), [cv,setCv]=useState(M1.cv);
   const [xt,setXt]=useState(P0.xt), [nt,setNt]=useState(P0.nt), [xc,setXc]=useState(P0.xc), [nc,setNc]=useState(P0.nc);
-  const [alt,setAlt]=useState("greater"); const [alpha,setAlpha]=useState("0.05"); const [sims,setSims]=useState([]); const [last,setLast]=useState(null);
-  function loadMeans(id){ const p=RAND_PRESETS.means.find(x=>x.id===id); setPm(id); setT(p.t); setC(p.c); setTv(p.tv); setCv(p.cv); }
+  const [wi,setWi]=useState({nT:12,nC:12,s:2.35,d:1.8,seed:1});
+  const [alt,setAlt]=useState("greater"), [alpha,setAlpha]=useState("0.05"), [N,setNN]=useState(2000);
+  const [sims,setSims]=useState([]), [assign,setAssign]=useState(null);
+  const setW=(k,v)=>setWi(x=>({...x,[k]:v}));
+  function loadMeans(id){ const p=RAND_PRESETS.means.find(x=>x.id===id); setPm(id); setT(p.t); setC(p.c); if(p.tv){ setTv(p.tv); setCv(p.cv); } }
   function loadProps(id){ const p=RAND_PRESETS.props.find(x=>x.id===id); setPp(id); setT(p.t); setC(p.c); setXt(p.xt); setNt(p.nt); setXc(p.xc); setNc(p.nc); }
   function switchMode(m){ setMode(m); if(m==="means") loadMeans(pm); else loadProps(pp); }
+  const whatif=mode==="means"&&pm==="whatif";
+  const gen=useMemo(()=>whatif?genWhatIf(wi):null,[whatif,wi.nT,wi.nC,wi.s,wi.d,wi.seed]);
   let A=[],B=[],err="";
-  if(mode==="means"){ A=parseNums(tv); B=parseNums(cv); if(A.length<2||B.length<2) err="Each group needs at least 2 numbers."; }
+  if(mode==="means"){ if(whatif){ A=gen.A; B=gen.B; } else { A=parseNums(tv); B=parseNums(cv); if(A.length<2||B.length<2) err="Each group needs at least 2 numbers."; } }
   else { const [a1,n1,a2,n2]=[xt,nt,xc,nc].map(v=>num(v)); if([a1,n1,a2,n2].some(v=>v===null||isNaN(v)||!Number.isInteger(v)||v<0)||n1<1||n2<1||a1>n1||a2>n2||n1+n2>2000) err="Use whole numbers, with successes ≤ group size."; else { A=[...Array(n1)].map((_,i)=>i<a1?1:0); B=[...Array(n2)].map((_,i)=>i<a2?1:0); } }
-  const ok=!err, obs=ok?mean(A)-mean(B):NaN;
+  const ok=!err, nA=A.length, obs=ok?mean(A)-mean(B):NaN;
   const sig=mode+"|"+A.join(",")+"|"+B.join(",");
-  useEffect(()=>{ setSims([]); setLast(null); },[sig]);
-  function runK(k){ if(!ok) return; const pool=A.concat(B), nA=A.length; let lastAssign=null; const out=[];
-    for(let j=0;j<k;j++){ const idx=pool.map((_,i)=>i); for(let i=idx.length-1;i>0;i--){ const r=Math.floor(Math.random()*(i+1)); [idx[i],idx[r]]=[idx[r],idx[i]]; }
-      let sA=0,sB=0; idx.forEach((u,pos)=>{ if(pos<nA) sA+=pool[u]; else sB+=pool[u]; }); out.push(sA/nA-sB/(pool.length-nA)); lastAssign=idx; }
-    setSims(s=>s.concat(out).slice(-50000)); setLast({idx:lastAssign,pool,nA,diff:out[out.length-1]}); }
+  const subs=useMemo(()=>[...A.map(v=>({v,g0:0})),...B.map(v=>({v,g0:1}))],[sig]);
+  const shuffle=()=>{ const n=subs.length, idx=subs.map((_,i)=>i); for(let i=n-1;i>0;i--){ const r=Math.floor(Math.random()*(i+1)); [idx[i],idx[r]]=[idx[r],idx[i]]; } const as=new Array(n).fill(1); for(let k=0;k<nA;k++) as[idx[k]]=0; return as; };
+  const diffFor=as=>{ let sA=0,sB=0; for(let i=0;i<subs.length;i++){ if(as[i]===0) sA+=subs[i].v; else sB+=subs[i].v; } return sA/nA-sB/(subs.length-nA); };
+  const runN=(k,fresh)=>{ if(!ok) return; const out=[]; let last=null; for(let j=0;j<k;j++){ last=shuffle(); out.push(diffFor(last)); } setSims(s=>(fresh?out:s.concat(out)).slice(-50000)); setAssign(last); };
+  useEffect(()=>{ setSims([]); setAssign(null); if(!whatif||!ok) return; const t=setTimeout(()=>runN(N,true),250); return ()=>clearTimeout(t); },[sig,whatif?N:0]);
   const eps=1e-9;
   const extreme=d=>alt==="greater"?d>=obs-eps:alt==="less"?d<=obs+eps:Math.abs(d)>=Math.abs(obs)-eps;
-  const cnt=sims.filter(extreme).length, pv=sims.length?cnt/sims.length:NaN;
+  const S=sims.length, cnt=sims.filter(extreme).length, pv=S?cnt/S:NaN, mD=S?mean(sims):NaN, sD=S>1?sdev(sims):NaN;
   const span=Math.max(Math.abs(obs)||0,...sims.map(Math.abs),mode==="props"?0.05:0.5)*1.1;
-  const stat=mode==="means"?"x̄":"p̂", dLab=`${stat}(${tName}) − ${stat}(${cName})`;
-  const dir=alt==="greater"?`${tName} increases the response`:alt==="less"?`${tName} decreases the response`:`${tName} changes the response`;
+  const isP=mode==="props", par=isP?"p":"μ", what=isP?"proportion of successes":"mean response";
+  const dir=alt==="greater"?`${tName} increases the ${what}`:alt==="less"?`${tName} decreases the ${what}`:`${tName} changes the ${what}`;
+  const sym=alt==="greater"?">":alt==="less"?"<":"≠";
+  const pLab=alt==="greater"?`P(D ≥ ${fmt(obs,3)})`:alt==="less"?`P(D ≤ ${fmt(obs,3)})`:`P(|D| ≥ ${fmt(Math.abs(obs),3)})`;
+  const lastD=assign&&ok?diffFor(assign):null;
+  const sA=A.reduce((x,y)=>x+y,0), sB=B.reduce((x,y)=>x+y,0);
+  const ctx=whatif?`${wi.nT+wi.nC} subjects were randomly assigned to taste ${tName} (${wi.nT} people) or ${tName===cName?"the other recipe":cName} (${wi.nC} people) and rate it. Use the sliders to change the experiment.`:(isP?RAND_PRESETS.props.find(x=>x.id===pp):RAND_PRESETS.means.find(x=>x.id===pm))?.ctx;
+  const rare=S>=100&&pv<+alpha;
+  const step=(k,t)=><><span style={{color:"var(--blue)"}}>{k}.</span> {t}</>;
   return <div>
-    <AppHead title="Randomization test" blurb="Did the treatment really make a difference, or could random assignment alone explain it? Shuffle the group labels over and over to find out."/>
+    <AppHead title="Randomization test" blurb="Did the treatment really make a difference, or could the random assignment alone explain it? Shuffle the group labels over and over to find out."/>
     <Layout side={<>
       <Panel title="The experiment">
         <Seg label="Response type" opts={[["means","Quantitative (means)"],["props","Categorical (proportions)"]]} val={mode} set={switchMode}/>
         <label className="block mt-3"><span className="lbl">Data set</span>
           {mode==="means"?<select id="r-pm" className="ctl mt-1" value={pm} onChange={e=>loadMeans(e.target.value)}>{RAND_PRESETS.means.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
           :<select id="r-pp" className="ctl mt-1" value={pp} onChange={e=>loadProps(e.target.value)}>{RAND_PRESETS.props.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>}</label>
+        {ctx?<p className="text-[15px] mt-3 rounded-lg p-3" style={{background:"var(--panel)"}}>{ctx}</p>:null}
         <div className="grid grid-cols-2 gap-3 mt-3"><Field id="r-tn" label="Treatment group" value={tName} set={setT} inputMode="text"/><Field id="r-cn" label="Control group" value={cName} set={setC} inputMode="text"/></div>
-        {mode==="means"?<>
+        {whatif?<>
+          <SliderRow id="w-nt" label={`${tName} group size`} value={wi.nT} min={5} max={50} step={1} set={v=>setW("nT",v)}/>
+          <SliderRow id="w-nc" label={`${cName} group size`} value={wi.nC} min={5} max={50} step={1} set={v=>setW("nC",v)}/>
+          <SliderRow id="w-s" label="Spread within each group (SD)" value={wi.s} min={0.2} max={5} step={0.05} set={v=>setW("s",v)} show={fmt(wi.s,2)}/>
+          <SliderRow id="w-d" label="Observed difference (treatment − control)" value={wi.d} min={0} max={5} step={0.1} set={v=>setW("d",v)} show={fmt(wi.d,1)}/>
+          <button className="btn mt-3" onClick={()=>setW("seed",wi.seed+1)}><Icon n="reset" s={16}/>New random subjects</button>
+          <p className="text-xs mute mt-2">In this explorer the reshuffles rerun automatically whenever you move a slider.</p>
+        </>:mode==="means"?<>
           <label className="block mt-3"><span className="lbl">{tName} responses</span><textarea id="r-tv" className="ctl mt-1" rows="2" value={tv} onChange={e=>setTv(e.target.value)}/></label>
           <label className="block mt-2"><span className="lbl">{cName} responses</span><textarea id="r-cv" className="ctl mt-1" rows="2" value={cv} onChange={e=>setCv(e.target.value)}/></label>
           <p className="text-xs mute mt-1">Separate numbers with spaces or commas.</p>
@@ -658,71 +737,69 @@ function RandomizeApp(){
           <Field id="r-xt" label={`${tName}: successes`} value={xt} set={setXt} inputMode="numeric"/><Field id="r-nt" label="out of" value={nt} set={setNt} inputMode="numeric"/>
           <Field id="r-xc" label={`${cName}: successes`} value={xc} set={setXc} inputMode="numeric"/><Field id="r-nc" label="out of" value={nc} set={setNc} inputMode="numeric"/></div>}
         {err?<Warn>{err}</Warn>:null}
-        <p className="lbl mt-4">Alternative hypothesis</p>
-        <Seg label="Alternative" opts={[["greater",`${tName} > ${cName}`],["less",`${tName} < ${cName}`],["two","≠"]]} val={alt} set={setAlt}/>
+      </Panel>
+      <Panel title="Test settings">
+        <p className="lbl">Alternative hypothesis</p>
+        <Seg label="Alternative" opts={[["greater",`${trunc(tName,12)} > ${trunc(cName,12)}`],["less",`${trunc(tName,12)} < ${trunc(cName,12)}`],["two","≠"]]} val={alt} set={setAlt}/>
         <p className="lbl mt-4">Significance level α</p>
         <Seg label="Significance level" opts={[["0.01","0.01"],["0.05","0.05"],["0.10","0.10"]]} val={alpha} set={setAlpha}/>
-        <p className="text-xs mute mt-1">α is our cutoff for “rare.” Unless a problem says otherwise, use α = 0.05.</p>
+        <p className="text-xs mute mt-1">α is our cutoff for “rare,” chosen before looking at the results. Unless a problem says otherwise, use α = 0.05.</p>
+        <SliderRow id="r-N" label="Number of reshuffles" value={N} min={100} max={10000} step={100} set={setNN} show={N.toLocaleString()}/>
       </Panel>
-      <Panel title="How it works">
-        <ol className="list-decimal pl-5 space-y-1 text-[15px]">
-          <li><b>Assume no effect.</b> Each subject would have had the same response in either group.</li>
-          <li><b>Re-randomize.</b> Shuffle the group labels and recompute the difference. That's one result chance alone could produce.</li>
-          <li><b>Compare.</b> If the real difference is rare among the shuffles, the treatment probably made a difference.</li>
-        </ol>
+      <Panel title="AP questions">
+        <QA q="(a) What is this collection of simulated differences called?">The <b>randomization distribution</b>: the differences we would get if the treatment had no effect and only the random assignment changed from one shuffle to the next.</QA>
+        <QA q="(b) Around what value is it centered? Why?">{S?<>Around 0 (here the mean of the reshuffled differences is {fmt(mD,3)}). </>:<>Around 0. </>}If H₀ is true, the group labels don't matter, so two randomly shuffled groups differ by about 0 on average.</QA>
+        <QA q="(c) Is the observed difference typical or unusual when only chance is at work?">{S>=100?<>The observed difference was {fmt(obs,3)}, and {pct(pv)} of the reshuffles were at least that extreme (p ≈ {fmt(pv,3)}). Since p {pv<+alpha?"<":"≥"} α = {alpha}, it is {pv<+alpha?"unusual":"fairly typical"} under chance alone.</>:"Run at least 100 reshuffles, then compare the p-value with α."}</QA>
+        <QA q="(d) What should we conclude, in context?">{S>=100?(rare?<>Reject H₀. There is convincing evidence that {dir}.</>:<>Fail to reject H₀. There is not convincing evidence that {dir}.</>):"Run the reshuffles first."}</QA>
+        <QA q="(e) Why can we talk about cause and effect here?">Because the subjects were <b>randomly assigned</b> to the groups. Random assignment balances other variables between the groups, so a convincing difference can be blamed on the treatment.</QA>
+        <QA q="(f) What happens to the p-value with bigger groups or less spread?">It gets smaller. The randomization distribution gets narrower, so the same observed difference becomes more unusual. Try it with the what-if explorer sliders.</QA>
       </Panel>
-      <Try items={["Caffeine: how many of 1,000 shuffles beat the observed 3.5 taps/min? What does that say?","Therapy: change the therapy group to 11 of 20 improved. What happens to the p-value?","Switch to ≠. Why does the p-value roughly double?"]}/>
     </>} main={<>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label={<>{tName} <Sym p={mode!=="means"}/></>} value={ok?fmt(mean(A),3):"—"} sub={ok?`n = ${A.length}`:""}/>
-        <Stat label={<>{cName} <Sym p={mode!=="means"}/></>} value={ok?fmt(mean(B),3):"—"} sub={ok?`n = ${B.length}`:""}/>
-        <Stat label="Observed difference" value={ok?fmt(obs,3):"—"} sub={dLab}/>
-      </div>
-      {ok?(()=>{ const par=mode==="means"?"μ":"p", hat=mode==="means"?"x̄":"p̂", sA=A.reduce((x,y)=>x+y,0), sB=B.reduce((x,y)=>x+y,0);
-        const sym=alt==="greater"?">":alt==="less"?"<":"≠", what=mode==="means"?"mean response":"proportion of successes";
-        const altText=alt==="greater"?`${tName} increases the true ${what} compared with ${cName}.`:alt==="less"?`${tName} decreases the true ${what} compared with ${cName}.`:`${tName} changes the true ${what} (higher or lower) compared with ${cName}.`;
-        return <Panel title="Hypotheses and observed difference">
-          <div className="grid gap-5 md:grid-cols-2">
-            <div>
-              <p className="lbl">Null hypothesis</p>
-              <p className="dexp" style={{padding:0,fontSize:22}}>H<sub>0</sub>: {par}<sub>T</sub> − {par}<sub>C</sub> = 0</p>
-              <p className="text-[15px] mt-1">The treatment has <b>no effect</b>. Any difference between the groups comes only from which subjects happened to be assigned where. The shuffles below act out this assumption.</p>
-              <p className="lbl mt-3">Alternative hypothesis</p>
-              <p className="dexp" style={{padding:0,fontSize:22}}>H<sub>a</sub>: {par}<sub>T</sub> − {par}<sub>C</sub> {sym} 0</p>
-              <p className="text-[15px] mt-1">{altText}</p>
-              <p className="text-xs mute mt-2">T = {tName}, C = {cName}. {par} is the true {mode==="means"?"mean":"proportion"} for each treatment.</p>
-            </div>
-            <div>
-              <p className="lbl">Observed difference (treatment − control)</p>
-              <p className="dexp" style={{padding:0,fontSize:22}}>{hat}<sub>T</sub> − {hat}<sub>C</sub></p>
-              <p className="dexp" style={{padding:0,fontSize:20}}>= {mode==="means"?`${fmt(sA,3)}/${A.length}`:`${sA}/${A.length}`} − {mode==="means"?`${fmt(sB,3)}/${B.length}`:`${sB}/${B.length}`}</p>
-              <p className="dexp" style={{padding:0,fontSize:20}}>= {fmt(mean(A),4)} − {fmt(mean(B),4)}</p>
-              <p className="dexp" style={{padding:0,fontSize:24}}>= <b>{fmt(obs,4)}</b></p>
-              <p className="text-[15px] mt-2">{mode==="means"?"Each mean is the sum of the responses divided by the group size.":"Each proportion is successes divided by group size."} If H<sub>0</sub> is true, shuffled differences should cluster around 0. The question is whether {fmt(obs,3)} is far enough from 0 to be rare.</p>
-            </div>
+      <Panel title={step(1,"What we observed")} right={ok?<div className="flex flex-wrap gap-2">{[[tName,mean(A)],[cName,mean(B)]].map(([nm,v],i)=><span key={i} className="badge"><i style={{background:GCOL[i]}}/>{trunc(nm,14)}: {isP?"p̂":"mean"} = {fmt(v,3)}</span>)}</div>:null}>
+        {ok?<>
+          <SubjectsPlot subs={subs} assign={null} names={[tName,cName]} mode={mode}/>
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-2">
+            <p className="dexp" style={{padding:0,fontSize:19}}><Sym p={isP}/><sub>T</sub> − <Sym p={isP}/><sub>C</sub> = {isP?`${sA}/${nA}`:`${fmt(sA,3)}/${nA}`} − {isP?`${sB}/${B.length}`:`${fmt(sB,3)}/${B.length}`} = {fmt(mean(A),3)} − {fmt(mean(B),3)}</p>
+            <span className="badge" style={{borderColor:"var(--ok)",color:"var(--ok)"}}>Observed difference = {fmt(obs,3)}</span>
           </div>
-        </Panel>; })():null}
-      <Panel title="Shuffle the labels" right={<div className="flex flex-wrap gap-2">
-        {[1,100,1000].map(k=><button key={k} className={"btn"+(k===100?" btn-main":"")} disabled={!ok} onClick={()=>runK(k)}><Icon n="shuffle" s={16}/>+{k.toLocaleString()}</button>)}
-        <button className="btn" onClick={()=>{ setSims([]); setLast(null); }} aria-label="Reset shuffles"><Icon n="reset" s={16}/></button></div>}>
-        {last?<div>
-          <p className="text-sm mute">Latest shuffle: difference = <b className="tabular-nums" style={{color:"var(--ink)"}}>{fmt(last.diff,3)}</b></p>
-          <div className="grid gap-2 mt-2 sm:grid-cols-2">
-            {[[tName,last.idx.slice(0,last.nA),"var(--blue)"],[cName,last.idx.slice(last.nA),"var(--coral)"]].map(([nm,ids,col])=><div key={nm}><p className="lbl">{nm}</p>
-              <div className="flex flex-wrap gap-1 mt-1">{ids.slice(0,60).map((u,i)=><span key={i} className="chip" style={{background:col}}>{mode==="means"?fmt(last.pool[u],2):last.pool[u]?"✓":"✗"}</span>)}{ids.length>60?<span className="mute text-sm">+{ids.length-60} more</span>:null}</div></div>)}
-          </div></div>:<p className="mute">Press a button to shuffle the subjects into new groups at random.</p>}
-        <p className="lbl mt-4">Simulated differences ({dLab}) if the treatment has no effect</p>
-        <Histogram values={sims} lo={-span} hi={span} bins={mode==="props"?Math.min(60,Math.max(20,(A.length+B.length))):45} hl={extreme} marks={ok?[{x:obs,label:`observed ${fmt(obs,3)}`,color:"var(--ink)"},...(alt==="two"&&obs!==0?[{x:-obs,label:`−${fmt(Math.abs(obs),3)}`,dash:true}]:[])]:[]} h={260} empty="No shuffles yet."/>
+        </>:<p className="mute">Fix the data to see the experiment.</p>}
       </Panel>
-      <Panel title="Conclusion">
-        {sims.length?<>
+      <Panel title={step(2,"Assume H₀: the treatment does nothing. Reshuffle the labels.")}>
+        <div className="grid gap-2 sm:grid-cols-2 rounded-lg p-3" style={{background:"var(--panel)"}}>
+          <p><span className="dexp" style={{padding:0,fontSize:19}}>H<sub>0</sub>: {par}<sub>T</sub> − {par}<sub>C</sub> = 0</span><br/><span className="text-sm">No effect: each subject would have the same response in either group.</span></p>
+          <p><span className="dexp" style={{padding:0,fontSize:19}}>H<sub>a</sub>: {par}<sub>T</sub> − {par}<sub>C</sub> {sym} 0</span><br/><span className="text-sm">{dir[0].toUpperCase()+dir.slice(1)}.</span></p>
+        </div>
+        <div className="flex flex-wrap gap-2 mt-3">
+          <button className="btn btn-main" disabled={!ok} onClick={()=>runN(1)}><Icon n="shuffle" s={16}/>Show one reshuffle</button>
+          <button className="btn" disabled={!ok} onClick={()=>runN(N)}>Run {N.toLocaleString()} reshuffles</button>
+          {assign?<button className="btn" onClick={()=>setAssign(null)}>Back to the real groups</button>:null}
+        </div>
+        {ok?<div className="mt-3">
+          <SubjectsPlot subs={subs} assign={assign} names={[tName,cName]} sub={assign?"shuffled":null} mode={mode}/>
+          <Legend names={[`originally ${tName}`,`originally ${cName}`]} mode={mode}/>
+          <p className="text-[15px] mt-2">{assign?<>This reshuffle: difference = <b className="tabular-nums">{fmt(lastD,3)}</b>. The colors show each subject's real group; the rows show where chance put them.</>:<>Press <b>Show one reshuffle</b> to deal the same {subs.length} {isP?"outcomes":"responses"} into two new groups at random, as if the treatment had no effect.</>}</p>
+        </div>:null}
+      </Panel>
+      <Panel title={step(3,"Observed result vs. chance")} right={<button className="btn" onClick={()=>{ setSims([]); setAssign(null); }} aria-label="Reset reshuffles"><Icon n="reset" s={16}/>Reset</button>}>
+        <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+          <Stat label={pLab} value={S?pct(pv):"—"}/>
+          <Stat label="Count" value={S?`${cnt.toLocaleString()} / ${S.toLocaleString()}`:"—"}/>
+          <Stat label="Mean(D)" value={S?fmt(mD,3):"—"}/>
+          <Stat label="SD(D)" value={S>1?fmt(sD,3):"—"}/>
+        </div>
+        <p className="lbl mt-4">Randomization distribution: D = {isP?"p̂":"mean"}({trunc(tName,14)}) − {isP?"p̂":"mean"}({trunc(cName,14)}) for each reshuffle</p>
+        <Histogram values={sims} lo={-span} hi={span} bins={isP?Math.min(60,Math.max(20,subs.length)):45} hl={extreme} marks={ok?[{x:obs,label:`observed ${fmt(obs,3)}`,color:"var(--ok)"},...(alt==="two"&&obs!==0?[{x:-obs,label:`−${fmt(Math.abs(obs),3)}`,dash:true}]:[])]:[]} h={260} empty="No reshuffles yet."/>
+        <p className="text-sm mute">Coral bars are reshuffles at least as extreme as what we observed.</p>
+      </Panel>
+      <Panel title={step(4,"Conclusion")}>
+        {S?<>
           <p className="big" style={{color:"var(--coral)"}}>p-value ≈ {fmt(pv,3)}</p>
-          <p className="mt-2">In <b>{cnt.toLocaleString()}</b> of <b>{sims.length.toLocaleString()}</b> shuffles ({pct(pv)}), the difference was at least as extreme as the observed {fmt(obs,3)}.</p>
-          {sims.length<100?<p className="mt-2 mute">Run at least 100 shuffles before drawing a conclusion.</p>:
-            <><p className="mt-3 rounded-lg p-3" style={{background:"var(--blueSoft)"}}>We use a significance level of <b>α = {alpha}</b> as our limit: if the p-value is less than {alpha}, a result this extreme is rare enough that we reject H₀ (“the treatment has no effect”).</p>
-            {pv<+alpha?<p className="mt-2">Because the p-value ({fmt(pv,3)}) &lt; α ({alpha}), we <b>reject H₀</b>. A result this extreme rarely happens by chance alone, so there is <b>convincing evidence</b> that {dir}. Because subjects were randomly assigned, we can conclude the treatment <b>caused</b> the difference.</p>
+          <p className="mt-2">In <b>{cnt.toLocaleString()}</b> of <b>{S.toLocaleString()}</b> reshuffles ({pct(pv)}), the difference was at least as extreme as the observed {fmt(obs,3)}.</p>
+          {S<100?<p className="mt-2 mute">Run at least 100 reshuffles before drawing a conclusion.</p>:
+            <><p className="mt-3 rounded-lg p-3" style={{background:"var(--blueSoft)"}}>We use a significance level of <b>α = {alpha}</b> as our limit: if the p-value is less than {alpha}, a result this extreme is rare enough that we reject H₀.</p>
+            {rare?<p className="mt-2">Because the p-value ({fmt(pv,3)}) &lt; α ({alpha}), we <b>reject H₀</b>. A result this extreme rarely happens by chance alone, so there is <b>convincing evidence</b> that {dir}. Because subjects were randomly assigned, we can conclude the treatment <b>caused</b> the difference.</p>
             :<p className="mt-2">Because the p-value ({fmt(pv,3)}) ≥ α ({alpha}), we <b>fail to reject H₀</b>. Random assignment alone produces a difference this big fairly often, so there is <b>not convincing evidence</b> that {dir}.</p>}</>}
-        </>:<p className="mute">Shuffle at least 100 times to estimate the p-value.</p>}
+        </>:<p className="mute">Run the reshuffles in step 2 to estimate the p-value.</p>}
       </Panel>
     </>}/>
   </div>;
