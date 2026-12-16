@@ -516,15 +516,14 @@ function NormalApp(){
 
 // ---------- 4. Discrete random variables ----------
 const DISC_PRESETS=[
-  {id:"heads",name:"Heads in 3 coin flips",rows:[["0","0.125"],["1","0.375"],["2","0.375"],["3","0.125"]]},
   {id:"game",name:"Carnival game prize ($1 to play)",rows:[["0","0.90"],["5","0.07"],["20","0.03"]]},
   {id:"pets",name:"Pets per household (sample)",rows:[["0","0.38"],["1","0.32"],["2","0.18"],["3","0.08"],["4","0.04"]]},
   {id:"blank",name:"Start blank",rows:[["0",""],["1",""]]}
 ];
 function DiscreteApp(){
-  const [preset,setPreset]=useState("heads");
+  const [preset,setPreset]=useState("game");
   const [rows,setRows]=useState(DISC_PRESETS[0].rows.map(([x,p])=>({x,p})));
-    const [ta,setTa]=useState("0"), [tb,setTb]=useState("2");
+    const [ta,setTa]=useState("-1"), [tb,setTb]=useState("1");
   const load=id=>{ const p=DISC_PRESETS.find(d=>d.id===id); setPreset(id); setRows(p.rows.map(([x,q])=>({x,p:q}))); };
   const setRow=(i,k,v)=>{ setPreset("custom"); setRows(rs=>rs.map((r,j)=>j===i?{...r,[k]:v}:r)); };
   const xs=rows.map(r=>num(r.x)), ps=rows.map(r=>num(r.p));
@@ -535,7 +534,7 @@ function DiscreteApp(){
   const pairs=ok?xs.map((x,i)=>[x,ps[i]]).sort((u,v)=>u[0]-v[0]):[];
   const mu=ok?pairs.reduce((s,[x,p])=>s+x*p,0):NaN;
   const vr=ok?pairs.reduce((s,[x,p])=>s+(x-mu)**2*p,0):NaN, sd=Math.sqrt(vr);
-  const r=useRegion(pairs,ok,false,{R:"right",a:"2",b:"3"});
+  const r=useRegion(pairs,ok,false,{R:"right",a:"5",b:"20"});
   const [obs,setObs]=useState([]); const psig=JSON.stringify(pairs);
   useEffect(()=>{ setObs([]); },[psig]);
   const drawX=()=>{ const u=Math.random(); let c=0; for(const [x,q] of pairs){ c+=q; if(u<c) return x; } return pairs[pairs.length-1][0]; };
@@ -567,7 +566,7 @@ function DiscreteApp(){
         {ok&&tOk?<table className="sum mt-3"><tbody><tr><td>μ<sub>Y</sub> = a + bμ<sub>X</sub></td><td>{fmt(A+B*mu)}</td></tr><tr><td>σ<sub>Y</sub> = |b|σ<sub>X</sub></td><td>{fmt(Math.abs(B)*sd)}</td></tr></tbody></table>:<p className="mute mt-2 text-sm">Needs a valid distribution and numbers for a and b.</p>}
         <p className="text-xs mute mt-2">Adding a shifts the center but not the spread. Multiplying by b scales both.</p>
       </Panel>
-      <Try items={["Carnival game: X is the prize, but each game costs $1. Find E(X), then set a = −1, b = 1 in Transform to get net winnings. Who wins in the long run?","Heads in 3 flips: transform with Y = 2X (each head worth $2). What happens to μ and σ?","Carnival game: open Simulate it and play 1,000 games. Where does the running average settle? After the $1 cost, who wins?"]}/>
+      <Try items={["Carnival game: X is the prize, but each game costs $1. Find E(X), then set a = −1, b = 1 in Transform to get net winnings. Who wins in the long run?","Pets per household: find the expected number of pets. If each pet costs $2 a day to feed, set a = 0, b = 2 in Transform. What happens to μ and σ?","Carnival game: open Simulate it and play 1,000 games. Where does the running average settle? After the $1 cost, who wins?"]}/>
     </>} main={<>
       <Panel>
         <details open className="dd" style={{marginTop:0}}><summary>Cumulative Probability</summary><div className="ddbody">
@@ -872,9 +871,9 @@ function CLTApp(){
 // ---------- hub ----------
 const APPS=[
   {id:"simulate",short:"Simulate",icon:"dice",C:SimulateApp},
+  {id:"discrete",short:"Discrete",icon:"list",C:DiscreteApp},
   {id:"binomial",short:"Binomial",icon:"bars",C:BinomialApp},
   {id:"normal",short:"Normal",icon:"chart",C:NormalApp},
-  {id:"discrete",short:"Discrete",icon:"list",C:DiscreteApp},
   {id:"clt",short:"Sampling & CLT",icon:"layers",C:CLTApp},
   {id:"randomize",short:"Randomize",icon:"shuffle",C:RandomizeApp}
 ];
